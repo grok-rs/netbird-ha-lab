@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VPN failover replay</title>
+<meta name="claude:search" content="An animated replay of VPN router failover tests run in a local NetBird lab. Pick a failure, press play or drag the timeline, and watch two users move between three routers, with measured time without access. Below it: a bar comparison of all six failures and a design with one management server and several routers. Network diagram simulator, high availability explainer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500&family=Inter:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e6f6fb);--panel:light-dark(#fff,#0d3342);--line:light-dark(#9cc3d0,#2d5a6b);--mute:light-dark(#3d6270,#a3c6d3);--bad:light-dark(#d3105a,#ff5c98);--r1:light-dark(#0b6e8c,#5fd0ee);--r2:light-dark(#5a3fc0,#b7a6ff);--r3:light-dark(#8a5a00,#f0bf5e);--foot:light-dark(#06222e,#031720)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,3.5vw,52px) max(16px,calc((100vw - 1180px)/2))}
+h1,h2,.clock{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4.6vw,48px);max-width:20ch}h2{font-size:clamp(25px,3vw,34px)}
+p{max-width:68ch;margin:.6em 0}
+.sim{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(18px,3vw,44px);margin-top:22px;align-items:start}
+svg{display:block;width:100%;height:auto;background:var(--panel);border-radius:14px}
+svg text{font:600 14px Inter,sans-serif;fill:var(--ink)}svg .s{font-weight:400;font-size:13px;fill:var(--mute)}
+.pick{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:8px 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--bad);outline-offset:2px}
+.clock{font-size:clamp(40px,6vw,64px);font-variant-numeric:tabular-nums}
+.now{min-height:5.2em;margin:.2em 0 .6em}
+.who{display:grid;grid-template-columns:5.5em 1fr;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+.strip{position:relative;display:flex;height:26px;border-radius:6px;overflow:hidden;background:var(--line)}.strip i{display:block;height:100%}
+input[type=range]{width:100%;min-height:44px;margin:0;accent-color:var(--bad)}
+.pad{padding-left:calc(5.5em + 8px);font-size:14px}.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.key{font-size:14px;color:var(--mute)}.key b{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 5px 0 12px;vertical-align:-1px}.key b:first-child{margin-left:0}
+.white{background:var(--panel)}
+.row{display:grid;grid-template-columns:minmax(0,17em) minmax(0,1fr);gap:6px 24px;padding:14px 0;border-top:1px solid var(--line);align-items:center}
+.row small{display:block;color:var(--mute);font-size:14px}
+.bar{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:8px;font-size:14px;align-items:center;margin:3px 0}
+.bar div{display:flex;align-items:center;gap:8px;white-space:nowrap}.bar i{height:16px;border-radius:4px;background:var(--bad);flex:none}.bar i.z{background:var(--r1)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px clamp(20px,4vw,56px);margin-top:18px}
+h3{margin:0 0 4px;font-size:18px}.two p{margin:0}
+.foot{background:var(--foot);color:#e6f6fb}pre{background:#0d3342;padding:14px;border-radius:10px;overflow-x:auto;font-size:14px}
+@media(max-width:760px){.sim,.two,.row{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<main>
+<section class="band">
+<h1>A backup router takes over, if the failure is visible</h1>
+<p>Replay of six failures in a local NetBird 0.85 lab. Two users keep calling one private office app, four times a second. One connects directly, the other only through a relay, as on strict networks.</p>
+<div class="pick" id="pick" role="group" aria-label="Choose a failure"></div>
+<div class="sim">
+<svg id="map" viewBox="0 0 480 452" role="img" aria-label="Two users reach the office app through one of three routers. The active path moves when a router fails."></svg>
+<div>
+<div class="clock" id="clock">0 s</div>
+<p class="now" id="now" aria-live="polite"></p>
+<div class="who"><span>Direct</span><div class="strip" id="s0"></div></div>
+<div class="who"><span>Relayed</span><div class="strip" id="s1"></div></div>
+<div class="pad"><input type="range" id="seek" min="0" max="100" step="0.1" value="0" aria-label="Time in the replay"></div>
+<div class="ctl"><button id="play">Pause</button><button data-v="1" class="sp">Real time</button><button data-v="8" class="sp">8×</button><button data-v="25" class="sp">25×</button></div>
+<p class="key"><b style="background:var(--r1)"></b>Router 1<b style="background:var(--r2)"></b>Router 2<b style="background:var(--r3)"></b>Router 3<b style="background:var(--bad)"></b>No access</p>
+</div></div>
+</section>
+<section class="band white">
+<h2>How long each user was cut off</h2>
+<p>New connections only. Open ones, such as SSH or a database session, usually drop when the router changes and must reconnect.</p>
+<div id="rows"></div>
+</section>
+<section class="band">
+<h2>One management server, several routers</h2>
+<p>Connected users do not need management for traffic or for failover. The design below keeps it that way.</p>
+<div class="two">
+<div><h3>Keep management on its own server</h3><p>When management died alone, nobody was interrupted. When a relay and the main router died with it, the relayed user was cut off until management returned.</p></div>
+<div><h3>Two or more routers, on other servers</h3><p>Give each its own metric. The lowest is preferred and the others take over in order.</p></div>
+<div><h3>At least two relays, away from management</h3><p>The relay built into the management server dies with it, and takes relayed users along.</p></div>
+<div><h3>A check that each router can reach the office</h3><p>NetBird did not notice a router that had lost only the office network. A small check on the router should stop its NetBird client when the office is unreachable, so users move on.</p></div>
+<div><h3>A tested way to bring management back</h3><p>While it is down, nobody can log in, restart their client or be added. Back up the database and the encryption key, and practise the restore. A stopped standby is faster and worked here, but NetBird does not document it.</p></div>
+<div><h3>Login sessions longer than a day</h3><p>Google logins expire after 24 hours by default, and logging in again needs management. Seven days leaves room for a long outage.</p></div>
+<div><h3>Every router’s public IP on allow-lists</h3><p>Traffic leaves from the active router’s own address, so the address changes on failover.</p></div>
+</div>
+</section>
+<section class="band foot">
+<h2>How far to trust this</h2>
+<p>Each replay is a single run on one machine, so treat times as approximate. Across three power-loss tries, recovery took from 44 to about 78 seconds. Repair moments are accurate to a few seconds, and the diagram's choice of relay is illustrative except when server 1 fails.</p>
+<p>Cutting off one relay caused no interruption in 20 seconds, but that user may have been on the other relay. That test is not conclusive, so it is not shown.</p>
+<p>Try it in the lab folder:</p>
+<pre><code>./lab.sh watch            # in one terminal
+./lab.sh break router-1   # in another
+./lab.sh heal</code></pre>
+</section>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),N='http://www.w3.org/2000/svg';
+// seg: [start second, state] per user; state 0 = no access, 1-3 = router. Recorded by the lab's probes.
+const S=[
+{n:'Server 1 dies',d:'Management, relay 1 and router 1 together',end:290,
+ seg:[[[-5,1],[0,0],[17,2],[201,0],[263,2]],[[-5,1],[0,0],[260,2]]],bars:[17,260],more:'Relayed user: until a standby server was started. The direct user lost another minute by restarting their client.',
+ ev:[[-5,'Both users reach the office through router 1.'],[0,'Server 1 loses power: management, relay 1 and router 1 are gone.'],[17,'The direct user moves to router 2. The relayed user is stuck: changing relay appears to need the signal service, which died with management.'],[201,'The direct user restarts their client. With no management server it cannot log in.'],[242,'Standby management is started on server 2, with the same database and keys.'],[260,'Both users are back through router 2, about 20 seconds after the standby started.']],
+ down:t=>t>=0?['m1','l1','r1']:[],sb:t=>t>=242},
+{n:'Router loses power',d:'It goes silent, nothing is closed',end:85,
+ seg:[[[-5,1],[0,0],[50,2],[75,1]],[[-5,1],[0,0],[50,2],[73,1]]],bars:[50,50],
+ ev:[[-5,'Both users reach the office through router 1.'],[0,'Router 1 loses power. Nobody is told: it just stops answering.'],[50,'Both users move to router 2 by themselves.'],[65,'Router 1 is repaired.'],[73,'Both return to router 1, the preferred one, without a noticeable gap.']],
+ down:t=>t>=0&&t<65?['r1']:[]},
+{n:'Router stopped cleanly',d:'Planned maintenance',end:60,
+ seg:[[[-5,1],[0,0],[5.2,2],[48,1]],[[-5,1],[0,2],[48,1]]],bars:[5.2,0],
+ ev:[[-5,'Both users reach the office through router 1.'],[0,'Router 1 is stopped for maintenance and says goodbye properly. The relayed user moves at once.'],[5.2,'The direct user is on router 2 after 5 seconds.'],[45,'Router 1 is started again, and both return to it without a noticeable gap.']],
+ down:t=>t>=0&&t<45?['r1']:[]},
+{n:'Only management dies',d:'Then router 1 as well, a minute later',end:120,
+ seg:[[[-5,1],[60,0],[104,2]],[[-5,1],[60,0],[104,2]]],bars:[0,0],more:'44 s once router 1 also failed',
+ ev:[[-5,'Both users reach the office through router 1.'],[0,'Management loses power. Connected users notice nothing.'],[60,'Router 1 loses power too, with management still down.'],[104,'Both users still find router 2 by themselves. Failover does not need management.']],
+ down:t=>t>=60?['m1','r1']:t>=0?['m1']:[]},
+{n:'Router loses the office',d:'Its VPN side still works',end:80,
+ seg:[[[-5,1],[0,0],[66,1]],[[-5,1],[0,0],[61,2],[66,1]]],bars:[61,61],more:'No failover: ended only by the repair',
+ ev:[[-5,'Both users reach the office through router 1.'],[0,'Router 1 loses the office network, but its VPN side still works.'],[15,'Router 1 still looks healthy, so nobody moves to router 2. Both users stay cut off.'],[60,'The connection is repaired and router 1 is restarted by hand. Only now does access return.']],
+ down:()=>[],lan:t=>t>=0&&t<60},
+{n:'Two routers die',d:'Routers 1 and 2 lose power together',end:115,
+ seg:[[[-5,1],[0,0],[29,3],[106,1]],[[-5,1],[0,0],[74,3],[100,1]]],bars:[29,74],
+ ev:[[-5,'Both users reach the office through router 1.'],[0,'Routers 1 and 2 lose power at the same moment.'],[29,'The direct user reaches router 3.'],[74,'The relayed user reaches router 3 too.'],[87,'Routers 1 and 2 are repaired.'],[100,'Both users return to router 1.']],
+ down:t=>t>=0&&t<87?['r1','r2']:[]}];
+const col=['var(--bad)','var(--r1)','var(--r2)','var(--r3)'];
+const pill=(id,x,y,w,t)=>`<g id="${id}"><rect x="${x}" y="${y}" width="${w}" height="30" rx="7" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/><text x="${x+w/2}" y="${y+20}" text-anchor="middle">${t}</text></g>`;
+const X=[8,166,324];
+$('map').innerHTML=X.map((x,i)=>`<rect x="${x}" y="122" width="148" height="188" rx="12" fill="none" stroke="var(--line)" stroke-width="1.5"/><text class="s" x="${x+44}" y="142">Server ${i+1}</text>`).join('')
++'<g id="paths"></g><g id="dots"></g>'
++X.map((x,i)=>pill('r'+(i+1),x+10,218,128,'Router '+(i+1))+(i<2?pill('l'+(i+1),x+68,158,70,'Relay '+(i+1))+pill('m'+(i+1),x+10,268,86,i?'Standby':'Mgmt'):'')).join('')
++`<rect x="60" y="16" width="130" height="52" rx="12" fill="var(--ink)"/><text x="125" y="38" text-anchor="middle" style="fill:var(--bg)">Direct user</text><text id="u0" x="125" y="57" text-anchor="middle" style="fill:var(--bg);font-size:13px"></text>
+<rect x="290" y="16" width="130" height="52" rx="12" fill="var(--ink)"/><text x="355" y="38" text-anchor="middle" style="fill:var(--bg)">Relayed user</text><text id="u1" x="355" y="57" text-anchor="middle" style="fill:var(--bg);font-size:13px"></text>
+<rect x="60" y="376" width="360" height="56" rx="12" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/><text x="240" y="400" text-anchor="middle">Office app</text><text class="s" x="240" y="419" text-anchor="middle">private network</text>`;
+const path=(u,r)=>{const x=X[r-1],o=x+118;return u?`M355 68 C355 105 ${r<3?x+103:x+90} 100 ${r<3?x+103:x+90} 158 L${r<3?x+103:x+90} 233 L${o} 233 L${o} 376`:`M125 68 C125 105 ${x+38} 100 ${x+38} 158 L${x+38} 233 L${o-8} 233 L${o-8} 376`};
+$('paths').innerHTML=[0,1].map(u=>`<path id="p${u}" fill="none" stroke-width="4" stroke-linejoin="round"/>`).join('');
+$('dots').innerHTML=[0,1].map(u=>[0,1,2,3].map(k=>`<circle id="d${u}${k}" r="5.5" stroke="var(--panel)" stroke-width="1.5"/>`).join('')).join('');
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let c=0,t=-5,run=!still,v=8,last=0,ph=0,said='';
+const at=(a,t)=>{let i=0;while(i+1<a.length&&a[i+1][0]<=t)i++;return i};
+function pickS(i){c=i;t=-5;said='';run=!still;const s=S[i];
+ [...$('pick').children].forEach((b,k)=>b.setAttribute('aria-pressed',k==i));
+ $('seek').min=-5;$('seek').max=s.end;
+ [0,1].forEach(u=>$('s'+u).innerHTML=s.seg[u].map((g,k,a)=>`<i style="width:${((a[k+1]?a[k+1][0]:s.end)-g[0])/(s.end+5)*100}%;background:${col[g[1]]}"></i>`).join(''));draw()}
+function draw(){const s=S[c],down=s.down(t),e=s.ev[at(s.ev,t)][1];
+ $('clock').textContent=t<0?'Before':Math.floor(t)+' s';if(e!==said){$('now').textContent=e;said=e}
+ $('seek').value=t;$('play').textContent=run?'Pause':t>=s.end?'Replay':'Play';
+ for(const id of ['r1','r2','r3','l1','l2','m1','m2']){const off=down.includes(id),idle=id=='m2'&&!(s.sb&&s.sb(t)),q=$(id).firstChild;$(id).style.opacity=idle?.45:1;q.setAttribute('stroke',off?'var(--bad)':'var(--line)');q.setAttribute('stroke-dasharray',off||idle?'4 4':'');$(id).lastChild.style.textDecoration=off?'line-through':'';$(id).lastChild.style.fill=off?'var(--bad)':''}
+ [0,1].forEach(u=>{const g=s.seg[u],k=at(g,t),st=g[k][1],r=st||(k?g[k-1][1]:1),p=$('p'+u),cut=!st;
+  const d=path(u,r);if(p.getAttribute('d')!==d)p.setAttribute('d',d);p.setAttribute('stroke',col[st]);p.setAttribute('stroke-dasharray',cut?'3 9':'');p.style.opacity=cut?.9:.55;
+  $('u'+u).textContent=cut?'no access '+Math.floor(t-g[k][0])+' s':'via router '+r;
+  const L=p.getTotalLength();for(let n=0;n<4;n++){const o=$('d'+u+n),f=(ph+n/4)%1;if(cut||still){o.style.display='none';continue}o.style.display='';const q=p.getPointAtLength(f*L);o.setAttribute('cx',q.x);o.setAttribute('cy',q.y);o.setAttribute('fill',col[st])}});
+ document.querySelectorAll('.sp').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.v===v))}
+function tick(n){const dt=Math.min(.1,(n-last)/1000);last=n;if(run){ph=(ph+dt*.45)%1;t+=dt*(t<0?2.5:v);if(t>=S[c].end){t=S[c].end;run=false}draw()}requestAnimationFrame(tick)}
+$('pick').innerHTML=S.map((s,i)=>`<button id="b${i}">${s.n}</button>`).join('');
+S.forEach((s,i)=>$('b'+i).onclick=()=>pickS(i));
+$('play').onclick=()=>{if(!run&&t>=S[c].end)t=-5;run=!run;draw()};
+$('seek').oninput=e=>{t=+e.target.value;run=false;draw()};
+document.querySelectorAll('.sp').forEach(b=>b.onclick=()=>{v=+b.dataset.v;draw()});
+const bar=(w,x)=>`<div class="bar"><span>${w}</span><div><i class="${x?'':'z'}" style="width:${x?Math.max(1,x/260*70):.6}%"></i>${x?(x>=10?Math.round(x):x)+' s':'no noticeable gap'}</div></div>`;
+$('rows').innerHTML=S.map(s=>`<div class="row"><div><b>${s.n}</b><small>${s.n==='Only management dies'?'Routers still running':s.d}</small></div><div>${bar('Direct',s.bars[0])}${bar('Relayed',s.bars[1])}${s.more?`<small>${s.more}</small>`:''}</div></div>`).join('');
+pickS(0);requestAnimationFrame(n=>{last=n;tick(n)});
+}
+</script></body></html>

@@ -1,0 +1,30 @@
+http:
+  routers:
+    grpc:
+      entryPoints: [web]
+      rule: "PathPrefix(`/signalexchange.SignalExchange/`) || PathPrefix(`/management.ManagementService/`)"
+      service: mgmt-h2c
+      priority: 100
+    backend:
+      entryPoints: [web]
+      rule: "PathPrefix(`/api`) || PathPrefix(`/oauth2`) || PathPrefix(`/ws-proxy/`)"
+      service: mgmt
+      priority: 100
+    dashboard:
+      entryPoints: [web]
+      rule: "PathPrefix(`/`)"
+      service: dashboard
+      priority: 1
+  services:
+    # Both servers are listed; only the one that answers its health check gets traffic.
+    mgmt-h2c:
+      loadBalancer:
+        servers: [{ url: "h2c://10.201.1.11:80" }, { url: "h2c://10.201.1.12:80" }]
+        healthCheck: { scheme: http, path: /api/instance, interval: 2s, timeout: 1s }
+    mgmt:
+      loadBalancer:
+        servers: [{ url: "http://10.201.1.11:80" }, { url: "http://10.201.1.12:80" }]
+        healthCheck: { scheme: http, path: /api/instance, interval: 2s, timeout: 1s }
+    dashboard:
+      loadBalancer:
+        servers: [{ url: "http://dashboard:80" }]
